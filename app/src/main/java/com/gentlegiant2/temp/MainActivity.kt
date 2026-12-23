@@ -1,18 +1,84 @@
 package com.gentlegiant2.temp
 
 import android.app.Activity
+import android.app.AlertDialog
+import android.app.NotificationManager
+import android.content.ComponentName
+import android.content.Intent
 import android.os.Bundle
-import android.view.Gravity
-import android.widget.TextView
+import android.provider.Settings
+import android.widget.Switch
 
 class MainActivity : Activity() {
+    private lateinit var store: Store
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        store = Store(this)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        show()
+        if (hasAccess()) NotifyService.refresh(this)
+    }
+
+    private fun hasAccess() = getSystemService(NotificationManager::class.java)
+        .isNotificationListenerAccessGranted(ComponentName(this, NotifyService::class.java))
+
+    private fun show() {
         val version = packageManager.getPackageInfo(packageName, 0).versionName
-        setContentView(TextView(this).apply {
-            text = "Hello from temp\nVersion $version"
-            textSize = 24f
-            gravity = Gravity.CENTER
+        val page = page()
+        page.text("Notification profiles", 24f)
+        page.text("Version $version", 13f)
+
+        if (!hasAccess()) {
+            page.text("Step 1: allow notification access.\n\nIf Android says the setting is restricted, open this app's info page, tap the three dots, choose \"Allow restricted settings\", then try again.")
+            page.button("Allow notification access") {
+                startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+            }
+            page.button("Open this app's info page") {
+                startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                    android.net.Uri.parse("package:$packageName")))
+            }
+            return
+        }
+
+        page.addView(Switch(this).apply {
+            text = "Handle notification alerts"
+            textSize = 18f
+            isChecked = store.enabled
+            setPadding(0, px(12), 0, px(12))
+            setOnCheckedChangeListener { _, on ->
+                store.enabled = on
+                NotifyService.refresh(this@MainActivity)
+            }
         })
+
+        page.text("App profiles", 20f)
+        store.packages().forEach { pkg -> page.button(appName(this, pkg)) { edit(pkg) } }
+        page.button("+ Add an app") { pickApp() }
+
+        page.text("Recent alerts", 20f)
+        page.text(store.log.ifEmpty { "Nothing yet." }, 13f)
+        page.button("Refresh") { show() }
+    }
+
+    private fun edit(pkg: String) {
+        startActivity(Intent(this, ProfileActivity::class.java).putExtra("pkg", pkg))
+    }
+
+    private fun pickApp() {
+        val launcher = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+        val apps = packageManager.queryIntentActivities(launcher, 0)
+            .map { it.activityInfo.packageName }
+            .filter { it != packageName }
+            .distinct()
+            .map { appName(this, it) to it }
+            .sortedBy { it.first.lowercase() }
+        AlertDialog.Builder(this)
+            .setTitle("Choose an app")
+            .setItems(apps.map { it.first }.toTypedArray()) { _, i -> edit(apps[i].second) }
+            .show()
     }
 }
