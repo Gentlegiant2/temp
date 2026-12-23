@@ -13,7 +13,6 @@ import android.view.Gravity
 import android.view.MotionEvent
 import android.widget.LinearLayout
 import android.widget.TextView
-import android.app.Notification
 
 class ProfileActivity : Activity() {
     private lateinit var pkg: String
@@ -132,7 +131,7 @@ class ProfileActivity : Activity() {
 
     private fun test() {
         sound?.takeIf { it.isNotEmpty() }?.let {
-            player.sound(Uri.parse(it), Notification.AUDIO_ATTRIBUTES_DEFAULT, false)
+            player.sound(Uri.parse(it), false, false)
         }
         if (taps.isNotEmpty()) player.vibrate(taps.toLongArray())
     }

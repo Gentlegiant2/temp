@@ -136,9 +136,9 @@ class NotifyService : NotificationListenerService() {
         if (mode == AudioManager.RINGER_MODE_NORMAL && wantsSound && !inCall) {
             val chosen = profile?.sound?.let { Uri.parse(it) } ?: original!!
             val wanted = if (profile?.sound != null) "chosen" else "original"
-            played = if (player.sound(chosen, attributes, insistent)) {
+            played = if (player.sound(chosen, alarm, insistent)) {
                 if (profile?.sound != null) "your sound" else "original sound"
-            } else if (fallbacks().any { player.sound(it, attributes, insistent) }) {
+            } else if (fallbacks().any { player.sound(it, alarm, insistent) }) {
                 "stand-in sound (couldn't read the $wanted one)"
             } else {
                 "SOUND FAILED"

@@ -11,6 +11,7 @@ import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import android.widget.Switch
+import android.widget.TextView
 
 class MainActivity : Activity() {
     private lateinit var store: Store
@@ -47,6 +48,8 @@ class MainActivity : Activity() {
             return
         }
 
+        val off = "Off: Android alerts as usual, and your profiles are not used."
+        val state = TextView(this).apply { text = if (store.enabled) "" else off }
         page.addView(Switch(this).apply {
             text = "Handle notification alerts"
             textSize = 18f
@@ -54,9 +57,12 @@ class MainActivity : Activity() {
             setPadding(0, px(12), 0, px(12))
             setOnCheckedChangeListener { _, on ->
                 store.enabled = on
+                state.text = if (on) "" else off
                 NotifyService.refresh(this@MainActivity)
             }
         })
+
+        page.addView(state)
 
         val audioPermission = if (Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_AUDIO
             else Manifest.permission.READ_EXTERNAL_STORAGE
