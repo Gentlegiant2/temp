@@ -10,14 +10,29 @@ snapshot() {
   grep -E "mSoundNotificationKey|mVibrateNotificationKey|[Hh]int|DisablingEffects" $OUT/$1-notification.txt
 }
 
-tones=$(adb shell content query --uri content://media/internal/audio/media --projection _id --where "is_notification=1" | grep -o "_id=[0-9]*" | cut -d= -f2 | head -2)
-T1=content://media/internal/audio/media/$(echo "$tones" | sed -n 1p)
-T2=content://media/internal/audio/media/$(echo "$tones" | sed -n 2p)
-{ echo "default before test: $(adb shell settings get system notification_sound)"; echo "tones: $T1 $T2"; } > $OUT/setup.txt
+# Test phones ship without a default tone, so make two and register them.
+python3 - <<'P'
+import wave, struct, math
+for name, hz in (("tone1", 440), ("tone2", 880)):
+    with wave.open(name + ".wav", "wb") as w:
+        w.setparams((1, 2, 22050, 0, "NONE", ""))
+        w.writeframes(b"".join(struct.pack("<h", int(9000 * math.sin(2 * math.pi * hz * i / 22050))) for i in range(22050)))
+P
+adb shell mkdir -p /sdcard/Notifications
+for f in tone1 tone2; do
+  adb push $f.wav /sdcard/Notifications/$f.wav
+  adb shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///sdcard/Notifications/$f.wav
+done
+sleep 5
+id_of() { adb shell content query --uri content://media/external/audio/media --projection _id:_display_name | grep "$1.wav" | grep -o "_id=[0-9]*" | cut -d= -f2; }
+T1=content://media/external/audio/media/$(id_of tone1)
+T2=content://media/external/audio/media/$(id_of tone2)
 adb shell settings put system notification_sound "$T1"
+adb shell pm grant $PKG android.permission.READ_MEDIA_AUDIO
+echo "tones: $T1 $T2" > $OUT/setup.txt
 adb shell cmd media_session volume --stream 5 --set 5
 
-players() { adb shell dumpsys audio | grep -E "new player|player piid:.*event:started" | tail -8 > $OUT/$1-players.txt; }
+players() { adb shell dumpsys audio | grep -E "new player|player piid:.*event:started" | tail -6 > $OUT/$1-players.txt; }
 
 # Before: Android alerts by itself.
 adb logcat -c
