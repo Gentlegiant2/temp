@@ -32,4 +32,5 @@ grep -E "temp-alerts|AudioHardening|ForegroundService.*$PKG|FATAL|AndroidRuntime
 # Screens, to look at the layout.
 adb shell am start -W -n $PKG/.MainActivity; sleep 4
 adb exec-out screencap -p > $OUT/main.png
+bash tools/report.sh
 exit 0
