@@ -1,15 +1,12 @@
 package com.gentlegiant2.temp
 
 import android.content.Context
+import android.content.SharedPreferences
 import android.util.Log
-import org.json.JSONArray
 import org.json.JSONObject
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
-
-/** sound: null = keep the app's own, "" = silent, otherwise a URI. vibration: null = keep the app's own. */
-data class Profile(val sound: String?, val vibration: LongArray?)
 
 class Store(context: Context) {
     private val prefs = context.getSharedPreferences("p", Context.MODE_PRIVATE)
@@ -22,20 +19,10 @@ class Store(context: Context) {
 
     fun packages(): List<String> = all().keys().asSequence().toList()
 
-    fun profile(pkg: String): Profile? {
-        val o = all().optJSONObject(pkg) ?: return null
-        val v = o.optJSONArray("vibration")
-        return Profile(
-            if (o.has("sound")) o.getString("sound") else null,
-            v?.let { a -> LongArray(a.length()) { a.getLong(it) } },
-        )
-    }
+    fun profile(pkg: String): Profile? = all().optJSONObject(pkg)?.let { profileFrom(it) }
 
     fun save(pkg: String, p: Profile) {
-        val o = JSONObject()
-        p.sound?.let { o.put("sound", it) }
-        p.vibration?.let { v -> o.put("vibration", JSONArray().apply { v.forEach { put(it) } }) }
-        prefs.edit().putString("profiles", all().put(pkg, o).toString()).apply()
+        prefs.edit().putString("profiles", all().put(pkg, p.toJson()).toString()).apply()
     }
 
     fun delete(pkg: String) {
@@ -51,6 +38,9 @@ class Store(context: Context) {
         val lines = (listOf(line) + log.lines()).filter { it.isNotBlank() }.take(40)
         prefs.edit().putString("log", lines.joinToString("\n")).apply()
     }
+
+    fun watch(listener: SharedPreferences.OnSharedPreferenceChangeListener) =
+        prefs.registerOnSharedPreferenceChangeListener(listener)
 
     companion object { const val TAG = "temp-alerts" }
 }

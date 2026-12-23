@@ -1,16 +1,12 @@
 #!/usr/bin/env bash
-# Posts notifications with the app off and on, and saves what Android did.
-set -x
+# Runs the app on an emulator: posts notifications, reads what the app did, and takes screenshots.
 PKG=com.gentlegiant2.temp
-OUT=check-out; mkdir -p $OUT
-adb install -r app/build/outputs/apk/debug/app-debug.apk || exit 1
+SVC=$PKG/$PKG.NotifyService
+SMS=com.google.android.apps.messaging
+OUT=check-out; mkdir -p $OUT; : > $OUT/results.txt
+adb install -r app/build/outputs/apk/debug/app-debug.apk || { echo "FAIL install" >> $OUT/results.txt; exit 1; }
 
-snapshot() {
-  adb shell dumpsys notification --noredact > $OUT/$1-notification.txt
-  grep -E "mSoundNotificationKey|mVibrateNotificationKey|[Hh]int|DisablingEffects" $OUT/$1-notification.txt
-}
-
-# Test phones ship without a default tone, so make two and register them.
+# Test phones ship without tones, so make two and register them.
 python3 - <<'P'
 import wave, struct, math
 for name, hz in (("tone1", 440), ("tone2", 880)):
@@ -28,59 +24,121 @@ id_of() { adb shell content query --uri content://media/external/audio/media --p
 T1=content://media/external/audio/media/$(id_of tone1)
 T2=content://media/external/audio/media/$(id_of tone2)
 adb shell settings put system notification_sound "$T1"
+# Android 13 split the storage permission; the other grant just fails.
 adb shell pm grant $PKG android.permission.READ_MEDIA_AUDIO
-echo "tones: $T1 $T2" > $OUT/setup.txt
+adb shell pm grant $PKG android.permission.READ_EXTERNAL_STORAGE
 adb shell cmd media_session volume --stream 5 --set 5
 adb shell cmd media_session volume --stream 2 --set 5
+adb shell cmd media_session volume --stream 4 --set 5
 
-players() { adb shell dumpsys audio | grep -E "new player|player piid:.*event:started" | tail -6 > $OUT/$1-players.txt; }
-
-# Before: Android alerts by itself.
-adb logcat -c
-adb shell "cmd notification post -t Before before hello"
-sleep 3; snapshot before; players before
-
-# Turn the app on without ever opening it, as after a reboot.
-echo "<map><boolean name=\"enabled\" value=\"true\" /></map>" > p.xml
+# Settings: a profile saved the old way for this shell, with rules added.
+T1=$T1 T2=$T2 SMS=$SMS python3 - <<'P'
+import json, os, html
+t1, t2 = os.environ["T1"], os.environ["T2"]
+def rule(word, **kw): return dict(words=[word], match="ANY", senderOnly=False, **kw)
+shell = dict(sound=t2, vibration=[0,100,100,100], rules=[
+    rule("Mom", sound=t1, vibration=[0,300,100,300]),
+    rule("cool", cooldown=60),
+    rule("urgent", sound=t1, breakThrough=True),
+    rule("remindme", sound=t1, remind=1),
+    rule("never", sound=t1, schedule={"days":0,"from":0,"to":0}),
+    dict(rule("Bob", sound=t1), senderOnly=True),
+])
+sms = dict(sound=t2, rules=[
+    dict(words=["Mom","Dad"], match="ANY", senderOnly=True, sound=t1, vibration=[0,200,100,200], breakThrough=True),
+    rule("meeting", cooldown=300, remind=5, schedule={"days":31,"from":540,"to":1020}),
+])
+profiles = {"com.android.shell": shell, os.environ["SMS"]: sms, "com.android.chrome": {"vibration":[0,80,80,80,80,200]}}
+open("p.xml","w").write('<map><boolean name="enabled" value="true" /><string name="profiles">%s</string></map>' % html.escape(json.dumps(profiles)))
+P
 adb push p.xml /data/local/tmp/p.xml
 adb shell "run-as $PKG mkdir -p shared_prefs && run-as $PKG cp /data/local/tmp/p.xml shared_prefs/p.xml"
-adb shell cmd notification allow_listener $PKG/$PKG.NotifyService
-sleep 5
-adb shell "cmd notification post -t After after hello"
-sleep 4; snapshot after; players after
+adb logcat -c
+adb shell cmd notification allow_listener $SVC
+sleep 6
 
-# A profile with its own tone and rhythm.
-cat > p.xml <<X
-<map><boolean name="enabled" value="true" /><string name="profiles">{"com.android.shell":{"sound":"$T2","vibration":[0,100,100,100]}}</string></map>
-X
-adb shell am force-stop $PKG
-adb push p.xml /data/local/tmp/p.xml
-adb shell "run-as $PKG cp /data/local/tmp/p.xml shared_prefs/p.xml"
-adb shell cmd notification disallow_listener $PKG/$PKG.NotifyService
-adb shell cmd notification allow_listener $PKG/$PKG.NotifyService
-sleep 5
-adb shell "cmd notification post -t Custom custom hello"
-sleep 4; players custom
-adb shell "run-as $PKG cat shared_prefs/p.xml" > $OUT/prefs.txt
-adb shell dumpsys activity services $PKG > $OUT/services.txt
-grep -E "isForeground|foregroundServiceType" $OUT/services.txt
+applog() { adb shell run-as $PKG cat shared_prefs/p.xml | python3 -c 'import sys,xml.etree.ElementTree as E; print("".join(s.text or "" for s in E.fromstring(sys.stdin.read()).findall("string") if s.get("name")=="log"))'; }
+post() { adb shell "cmd notification post $*" >/dev/null; sleep 3; }
+pass() { echo "PASS $1" >> $OUT/results.txt; }
+fail() { echo "FAIL $1 -- newest: $(applog | head -1)" >> $OUT/results.txt; }
+newest() { if applog | head -1 | grep -qE "$2"; then pass "$1"; else fail "$1"; fi; }
+
+post -t Mom a hello;                newest "rule by name" "Shell \(rule 1\): your sound, your vibration"
+post -t moment b hello;             newest "whole words only" "Shell: your sound, your vibration"
+post -S messaging --conversation Family --message Mom:dinner c x; newest "rule by chat sender" "Shell \(rule 1\)"
+post -t Carl d "'Bob was here'";    newest "sender-only ignores the text" "Shell: your sound"
+post -t Bob e hi;                   newest "sender-only matches the sender" "Shell \(rule 6\)"
+post -t never f x;                  newest "off-schedule rule skipped" "Shell: your sound"
+post -t cool g one;                 newest "cooldown first alert" "Shell \(rule 2\): your sound"
+post -t cool h two;                 newest "cooldown second is quiet" "rule 2\): quiet, cooling down"
+
+adb shell cmd notification set_dnd priority; sleep 3
+before=$(applog | head -1)
+post -t plain i x
+if [ "$(applog | head -1)" = "$before" ]; then pass "Do Not Disturb keeps others quiet"; else fail "Do Not Disturb keeps others quiet"; fi
+post -t urgent j x;                 newest "breaks through Do Not Disturb" "rule 3\): broke through, your sound"
+adb shell cmd notification set_dnd off; sleep 3
+
+adb shell cmd audio set-ringer-mode SILENT >/dev/null 2>&1; sleep 3
+if adb shell dumpsys audio | grep -qE "mode \(external\) = SILENT|mMode=SILENT|- mode \(internal\) = SILENT"; then
+  post -t quiet k x;                newest "silent phone stays quiet" "nothing, phone is on silent"
+  post -t urgent l x;               newest "breaks through silent" "rule 3\): broke through, your sound"
+  adb shell cmd audio set-ringer-mode NORMAL >/dev/null 2>&1; sleep 3
+else
+  echo "SKIP silent ringer (no shell command on this version)" >> $OUT/results.txt
+fi
+
+post -t remindme m x;               newest "reminder rule alerts" "Shell \(rule 4\): your sound"
+sleep 68;                           newest "reminds after a minute" "rule 4\), reminder: your sound"
+key=$(adb shell cmd notification list | grep "|m|" | head -1 | tr -d '\r')
+adb shell "cmd notification snooze --for 900000 '$key'"; sleep 2
+n=$(applog | grep -c "reminder")
+sleep 68
+if [ -n "$key" ] && [ "$(applog | grep -c reminder)" = "$n" ]; then pass "reminders stop once it is gone"; else fail "reminders stop once it is gone (key $key)"; fi
+applog > $OUT/app-log.txt
+
 adb shell dumpsys audio > $OUT/audio.txt
-adb logcat -d > $OUT/logcat.txt
-grep -E "temp-alerts|AudioHardening|ForegroundService.*$PKG|FATAL|AndroidRuntime" $OUT/logcat.txt | tail -60
+uid=$(adb shell pm list packages -U $PKG | grep -o "uid:[0-9]*" | cut -d: -f2)
+{ echo "uid $uid, players started: $(grep -cE "new player.*uid/pid:$uid/" $OUT/audio.txt)"
+  ids=$(grep -E "new player.*uid/pid:$uid/" $OUT/audio.txt | grep -oE "piid:[0-9]+" | cut -d: -f2)
+  echo "-- muted events for our players"
+  for i in $ids; do grep -E "piid:$i .*(event:muted|source:opPlayAudio|source:appOps)" $OUT/audio.txt | cut -c1-200; done
+} > $OUT/our-players.txt
 
-# Screens, to look at the layout.
-adb shell am start -W -n $PKG/.MainActivity; sleep 4
-adb exec-out screencap -p > $OUT/main.png
-adb root; adb wait-for-device; sleep 2
-adb shell am start -W -n $PKG/.ProfileActivity --es pkg com.android.shell; sleep 4
-adb exec-out screencap -p > $OUT/profile.png
+# Screens.
+adb root; adb wait-for-device; sleep 3
+shot() { sleep 3; adb exec-out screencap -p > $OUT/$1.png; }
+# Centre of the first element whose attribute matches, e.g. find text Save
+find_() { adb shell uiautomator dump /sdcard/ui.xml >/dev/null; adb shell cat /sdcard/ui.xml | python3 -c '
+import re,sys
+for node in re.findall(r"<node [^>]*>", sys.stdin.read()):
+    if re.search(r" %s=\"%s\"" % (sys.argv[1], re.escape(sys.argv[2])), node):
+        a,b,c,d = map(int, re.search(r"bounds=\"\[(\d+),(\d+)\]\[(\d+),(\d+)\]\"", node).groups()); print((a+c)//2,(b+d)//2); break
+' "$1" "$2"; }
+up() { adb shell input swipe 540 1900 540 500 400; }
 
-# Hold the vibration pad for a second while the app is muting.
-adb shell uiautomator dump /sdcard/ui.xml
-xy=$(adb shell cat /sdcard/ui.xml | python3 -c 'import re,sys; m=re.search(r'"'"'text="TAP HERE"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"'"'"',sys.stdin.read()); a,b,c,d=map(int,m.groups()); print((a+c)//2,(b+d)//2)')
-adb shell input swipe $xy $xy 1000; sleep 2
+adb shell am start -W -n $PKG/.MainActivity >/dev/null; shot 1-main
+xy=$(find_ content-desc "Handle notification alerts"); adb shell input tap $xy; shot 2-napping
+if adb shell run-as $PKG cat shared_prefs/p.xml | grep -q 'name="enabled" value="false"'; then pass "switch turns off"; else fail "switch turns off"; fi
+adb shell input tap $xy; sleep 2
+adb shell am start -W -n $PKG/.ProfileActivity --es pkg $SMS >/dev/null; shot 3-app
+adb shell am start -W -n $PKG/.RuleActivity --es pkg $SMS --ei index 0 >/dev/null; shot 4-rule
+up; shot 5-rule-middle; up; up; shot 6-rule-end
+adb shell am start -W -n $PKG/.PickerActivity >/dev/null; shot 7-picker
+
+# Make a new rule through the screen itself.
+adb shell am force-stop $PKG; sleep 1
+adb shell am start -W -n $PKG/.RuleActivity --es pkg $SMS --ei index -2 >/dev/null; sleep 3
+xy=$(find_ class android.widget.EditText); adb shell input tap $xy; sleep 1; adb shell input text Pizza; sleep 1
+xy=$(find_ text Save); adb shell input tap $xy; sleep 3
+if adb shell run-as $PKG cat shared_prefs/p.xml | grep -q Pizza; then pass "new rule saves from the screen"; else fail "new rule saves from the screen"; fi
+
+# Hold the vibration pad for a second.
+adb shell am start -W -n $PKG/.RuleActivity --es pkg com.android.shell --ei index -1 >/dev/null; sleep 4
+xy=$(find_ content-desc "Tap pad"); adb shell input swipe $xy $xy 1000; shot 8-pad
 adb shell dumpsys vibrator_manager > $OUT/vibrator.txt
-adb logcat -d > $OUT/logcat2.txt
-adb shell dumpsys audio > $OUT/audio.txt
-bash tools/report.sh
+if [ -n "$xy" ] && grep -q "gentlegiant2" $OUT/vibrator.txt; then pass "tap pad vibrates"; else fail "tap pad vibrates"; fi
+
+adb logcat -d > $OUT/logcat.txt
+if grep -q "FATAL EXCEPTION" $OUT/logcat.txt; then fail "no crashes"; else pass "no crashes"; fi
 exit 0

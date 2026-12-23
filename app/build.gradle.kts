@@ -38,3 +38,9 @@ android {
 }
 
 kotlin { jvmToolchain(17) }
+
+// Only for the unit tests; the app itself has no libraries.
+dependencies {
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20240303")
+}

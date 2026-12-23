@@ -1,18 +1,23 @@
 name: Emulator check
-# Push to a check/* branch to build and run on an emulator without publishing a release.
+# Push to a check/* branch to build and run on emulators without publishing a release.
 on:
   push:
     branches: ['check/**']
 permissions:
-  contents: read
+  contents: write # only to push screenshots to a shots/* branch
 jobs:
   emulator:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
         include:
+          - { api: '31', target: google_apis }
+          - { api: '32', target: google_apis }
+          - { api: '33', target: google_apis }
+          - { api: '34', target: google_apis }
+          - { api: '35', target: google_apis }
           - { api: '36', target: google_apis }
           - { api: '37.0', target: google_apis_ps16k }
     steps:
@@ -21,7 +26,15 @@ jobs:
         with: { distribution: temurin, java-version: '17' }
       - uses: gradle/actions/setup-gradle@v4
         with: { gradle-version: '8.13' }
-      - run: gradle :app:assembleDebug :app:lintVitalRelease
+      - name: Build, unit tests, lint
+        shell: bash
+        run: |
+          set -o pipefail
+          gradle :app:assembleDebug :app:testDebugUnitTest :app:lintVitalRelease 2>&1 | tee build.log || {
+            grep -E "^e:|error:|FAIL|Test.*(FAIL|Error)|AssertionError|What went wrong" -A2 build.log | head -40 |
+              awk '{printf "%s%%0A", $0}' | sed 's/^/::notice title=build::/'
+            exit 1
+          }
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
@@ -31,11 +44,12 @@ jobs:
           api-level: ${{ matrix.api }}
           target: ${{ matrix.target }}
           arch: x86_64
-          script: bash tools/emulator-check.sh
-      - run: bash tools/screens.sh
-        if: always()
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: check-${{ matrix.api }}
-          path: check-out/
+          profile: pixel_7
+          script: |
+            timeout 600 bash tools/emulator-check.sh || echo "FAIL script stopped with $?" >> check-out/results.txt
+            bash tools/report.sh
+      - name: Push screenshots
+        if: always() && (matrix.api == '31' || matrix.api == '36')
+        run: |
+          cd check-out && git init -q && git add ./*.png && git -c user.name=ci -c user.email=ci@localhost commit -qm screenshots
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" HEAD:refs/heads/shots/api-${{ matrix.api }}
