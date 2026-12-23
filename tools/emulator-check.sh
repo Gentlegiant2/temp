@@ -31,6 +31,7 @@ adb shell settings put system notification_sound "$T1"
 adb shell pm grant $PKG android.permission.READ_MEDIA_AUDIO
 echo "tones: $T1 $T2" > $OUT/setup.txt
 adb shell cmd media_session volume --stream 5 --set 5
+adb shell cmd media_session volume --stream 2 --set 5
 
 players() { adb shell dumpsys audio | grep -E "new player|player piid:.*event:started" | tail -6 > $OUT/$1-players.txt; }
 
@@ -73,5 +74,13 @@ adb exec-out screencap -p > $OUT/main.png
 adb root; adb wait-for-device; sleep 2
 adb shell am start -W -n $PKG/.ProfileActivity --es pkg com.android.shell; sleep 4
 adb exec-out screencap -p > $OUT/profile.png
+
+# Hold the vibration pad for a second while the app is muting.
+adb shell uiautomator dump /sdcard/ui.xml
+xy=$(adb shell cat /sdcard/ui.xml | python3 -c 'import re,sys; m=re.search(r'"'"'text="TAP HERE"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"'"'"',sys.stdin.read()); a,b,c,d=map(int,m.groups()); print((a+c)//2,(b+d)//2)')
+adb shell input swipe $xy $xy 1000; sleep 2
+adb shell dumpsys vibrator_manager > $OUT/vibrator.txt
+adb logcat -d > $OUT/logcat2.txt
+adb shell dumpsys audio > $OUT/audio.txt
 bash tools/report.sh
 exit 0
