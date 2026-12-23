@@ -1,10 +1,13 @@
 package com.gentlegiant2.temp
 
+import android.Manifest
 import android.app.Activity
 import android.app.AlertDialog
 import android.app.NotificationManager
 import android.content.ComponentName
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import android.widget.Switch
@@ -54,6 +57,13 @@ class MainActivity : Activity() {
                 NotifyService.refresh(this@MainActivity)
             }
         })
+
+        val audioPermission = if (Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_AUDIO
+            else Manifest.permission.READ_EXTERNAL_STORAGE
+        if (checkSelfPermission(audioPermission) != PackageManager.PERMISSION_GRANTED) {
+            page.text("Optional: some apps use tones saved as audio files. Allow access so they can be copied.")
+            page.button("Allow access to audio files") { requestPermissions(arrayOf(audioPermission), 1) }
+        }
 
         page.text("App profiles", 20f)
         store.packages().forEach { pkg -> page.button(appName(this, pkg)) { edit(pkg) } }

@@ -10,10 +10,19 @@ snapshot() {
   grep -E "mSoundNotificationKey|mVibrateNotificationKey|[Hh]int|DisablingEffects" $OUT/$1-notification.txt
 }
 
+tones=$(adb shell content query --uri content://media/internal/audio/media --projection _id --where "is_notification=1" | grep -o "_id=[0-9]*" | cut -d= -f2 | head -2)
+T1=content://media/internal/audio/media/$(echo "$tones" | sed -n 1p)
+T2=content://media/internal/audio/media/$(echo "$tones" | sed -n 2p)
+{ echo "default before test: $(adb shell settings get system notification_sound)"; echo "tones: $T1 $T2"; } > $OUT/setup.txt
+adb shell settings put system notification_sound "$T1"
+adb shell cmd media_session volume --stream 5 --set 5
+
+players() { adb shell dumpsys audio | grep -E "new player|player piid:.*event:started" | tail -8 > $OUT/$1-players.txt; }
+
 # Before: Android alerts by itself.
 adb logcat -c
 adb shell "cmd notification post -t Before before hello"
-sleep 3; snapshot before
+sleep 3; snapshot before; players before
 
 # Turn the app on without ever opening it, as after a reboot.
 echo "<map><boolean name=\"enabled\" value=\"true\" /></map>" > p.xml
@@ -22,7 +31,21 @@ adb shell "run-as $PKG mkdir -p shared_prefs && run-as $PKG cp /data/local/tmp/p
 adb shell cmd notification allow_listener $PKG/$PKG.NotifyService
 sleep 5
 adb shell "cmd notification post -t After after hello"
-sleep 4; snapshot after
+sleep 4; snapshot after; players after
+
+# A profile with its own tone and rhythm.
+cat > p.xml <<X
+<map><boolean name="enabled" value="true" /><string name="profiles">{"com.android.shell":{"sound":"$T2","vibration":[0,100,100,100]}}</string></map>
+X
+adb shell am force-stop $PKG
+adb push p.xml /data/local/tmp/p.xml
+adb shell "run-as $PKG cp /data/local/tmp/p.xml shared_prefs/p.xml"
+adb shell cmd notification disallow_listener $PKG/$PKG.NotifyService
+adb shell cmd notification allow_listener $PKG/$PKG.NotifyService
+sleep 5
+adb shell "cmd notification post -t Custom custom hello"
+sleep 4; players custom
+adb shell "run-as $PKG cat shared_prefs/p.xml" > $OUT/prefs.txt
 adb shell dumpsys activity services $PKG > $OUT/services.txt
 grep -E "isForeground|foregroundServiceType" $OUT/services.txt
 adb shell dumpsys audio > $OUT/audio.txt

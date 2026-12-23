@@ -40,7 +40,7 @@ class Player(private val context: Context) {
             if (loop) handler.postDelayed({ stop() }, 5 * 60_000L)
             true
         } catch (e: Exception) {
-            Log.w(Store.TAG, "Could not play $uri", e)
+            Log.w(Store.TAG, "Could not play $uri: ${e.message} ${e.cause?.message ?: ""}")
             player.release()
             false
         }

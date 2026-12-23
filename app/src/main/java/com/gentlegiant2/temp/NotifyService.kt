@@ -135,13 +135,13 @@ class NotifyService : NotificationListenerService() {
         var played = "no sound"
         if (mode == AudioManager.RINGER_MODE_NORMAL && wantsSound && !inCall) {
             val chosen = profile?.sound?.let { Uri.parse(it) } ?: original!!
+            val wanted = if (profile?.sound != null) "chosen" else "original"
             played = if (player.sound(chosen, attributes, insistent)) {
                 if (profile?.sound != null) "your sound" else "original sound"
+            } else if (fallbacks().any { player.sound(it, attributes, insistent) }) {
+                "stand-in sound (couldn't read the $wanted one)"
             } else {
-                val fallback = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
-                if (fallback != null && player.sound(fallback, attributes, insistent)) {
-                    "default sound (couldn't read the ${if (profile?.sound != null) "chosen" else "original"} one)"
-                } else "sound failed"
+                "SOUND FAILED"
             }
         }
 
@@ -150,11 +150,22 @@ class NotifyService : NotificationListenerService() {
         val buzzed = when {
             custom != null -> { player.vibrate(custom, insistent); "your vibration" }
             channel?.shouldVibrate() == true -> { copyVibration(channel, insistent); "original vibration" }
-            vibrateMode && wantsSound -> { player.vibrate(DEFAULT_BUZZ, insistent); "default vibration" }
+            (vibrateMode && wantsSound) || played == "SOUND FAILED" -> {
+                player.vibrate(DEFAULT_BUZZ, insistent); "default vibration"
+            }
             else -> "no vibration"
         }
         if (insistent) loopingKey = sbn.key
         store.record(name, "$played, $buzzed")
+    }
+
+    /** The phone's default tone, then any built-in one, so an alert is never lost. */
+    private fun fallbacks(): Sequence<Uri> = sequence {
+        RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)?.let { yield(it) }
+        val manager = RingtoneManager(this@NotifyService)
+        manager.setType(RingtoneManager.TYPE_NOTIFICATION)
+        val count = manager.cursor.count
+        for (i in 0 until minOf(count, 3)) yield(manager.getRingtoneUri(i))
     }
 
     private fun copyVibration(channel: NotificationChannel, loop: Boolean) {
