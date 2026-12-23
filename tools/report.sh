@@ -9,3 +9,4 @@ grep "gentlegiant2" vibrator.txt | cut -c1-400 | tail -8 | note vibration-lines
 grep -iE "muted|mutestate|muteReason|appOps" audio.txt | cut -c1-200 | tail -20 | note audio-muted
 grep -E "temp-alerts|AudioHardening|Vibrat.*(gentlegiant|10[0-9]{3}).*(ignor|Ignor)|Ignoring incoming vibration|FATAL|AndroidRuntime: " logcat2.txt | grep -v "	at " | cut -c1-220 | tail -30 | note logcat
 { echo "-- off"; grep -E "Sound|Vibrate" before-keys.txt; echo "-- on"; grep -E "Sound|Vibrate" after-keys.txt; echo "-- services"; grep -cE "isForeground=true" services.txt; echo "-- app log"; cat prefs.txt; } | cut -c1-300 | note state
+cat our-players.txt | note our-players

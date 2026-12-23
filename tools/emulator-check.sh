@@ -91,5 +91,11 @@ adb shell input swipe $xy $xy 1000; sleep 2
 adb shell dumpsys vibrator_manager > $OUT/vibrator.txt
 adb logcat -d > $OUT/logcat2.txt
 adb shell dumpsys audio > $OUT/audio.txt
+uid=$(adb shell pm list packages -U $PKG | grep -o "uid:[0-9]*" | cut -d: -f2)
+{ echo "uid $uid"
+  ids=$(grep -E "new player.*uid/pid:$uid/" $OUT/audio.txt | grep -oE "piid:[0-9]+" | sort -u)
+  for i in $ids; do grep -E "$i( |$)" $OUT/audio.txt | cut -c1-220; done
+  echo "-- any muted events"; grep -E "event:muted|source:opPlayAudio|source:appOps" $OUT/audio.txt | cut -c1-200 | tail -15
+} > $OUT/our-players.txt
 step done
 exit 0
