@@ -8,4 +8,3 @@ for f in before after custom; do cut -c1-220 $f-players.txt | note players-$f; d
 note prefs < prefs.txt
 grep -E "isForeground" services.txt | note services
 grep -E "temp-alerts|AudioHardening|ForegroundServiceStartNotAllowed|FATAL|AndroidRuntime: " logcat.txt | grep -v "	at " | cut -c1-200 | tail -25 | note logcat
-convert main.png -resize 360x -quality 60 main.jpg && printf '::notice title=screen::%s\n' "$(base64 -w0 main.jpg)"
