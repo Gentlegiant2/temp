@@ -59,9 +59,11 @@ sleep 6
 
 applog() { adb shell run-as $PKG cat shared_prefs/p.xml | python3 -c 'import sys,xml.etree.ElementTree as E; print("".join(s.text or "" for s in E.fromstring(sys.stdin.read()).findall("string") if s.get("name")=="log"))'; }
 post() { adb shell "cmd notification post $*" >/dev/null; sleep 3; }
+# The newest thing done for our test notifications; other apps on the image post their own.
+last() { applog | grep -m1 "  Shell"; }
 pass() { echo "PASS $1" >> $OUT/results.txt; }
-fail() { echo "FAIL $1 -- newest: $(applog | head -1)" >> $OUT/results.txt; }
-newest() { if applog | head -1 | grep -qE "$2"; then pass "$1"; else fail "$1"; fi; }
+fail() { echo "FAIL $1 -- newest: $(last)" >> $OUT/results.txt; }
+newest() { if last | grep -qE "$2"; then pass "$1"; else fail "$1"; fi; }
 
 post -t Mom a hello;                newest "rule by name" "Shell \(rule 1\): your sound, your vibration"
 post -t moment b hello;             newest "whole words only" "Shell: your sound, your vibration"
@@ -69,13 +71,13 @@ post -S messaging --conversation Family --message Mom:dinner c x; newest "rule b
 post -t Carl d "'Bob was here'";    newest "sender-only ignores the text" "Shell: your sound"
 post -t Bob e hi;                   newest "sender-only matches the sender" "Shell \(rule 6\)"
 post -t never f x;                  newest "off-schedule rule skipped" "Shell: your sound"
-post -t cool g one;                 newest "cooldown first alert" "Shell \(rule 2\): your sound"
+post -t cool g one;                 newest "cooldown first alert" "Shell \(rule 2\): original sound"
 post -t cool h two;                 newest "cooldown second is quiet" "rule 2\): quiet, cooling down"
 
 adb shell cmd notification set_dnd priority; sleep 3
-before=$(applog | head -1)
+before=$(last)
 post -t plain i x
-if [ "$(applog | head -1)" = "$before" ]; then pass "Do Not Disturb keeps others quiet"; else fail "Do Not Disturb keeps others quiet"; fi
+if [ "$(last)" = "$before" ]; then pass "Do Not Disturb keeps others quiet"; else fail "Do Not Disturb keeps others quiet"; fi
 post -t urgent j x;                 newest "breaks through Do Not Disturb" "rule 3\): broke through, your sound"
 adb shell cmd notification set_dnd off; sleep 3
 
@@ -124,6 +126,7 @@ adb shell input tap $xy; sleep 2
 adb shell am start -W -n $PKG/.ProfileActivity --es pkg $SMS >/dev/null; shot 3-app
 adb shell am start -W -n $PKG/.RuleActivity --es pkg $SMS --ei index 0 >/dev/null; shot 4-rule
 up; shot 5-rule-middle; up; up; shot 6-rule-end
+if [ "$(md5sum < $OUT/4-rule.png)" != "$(md5sum < $OUT/6-rule-end.png)" ]; then pass "page scrolls from the pad"; else fail "page scrolls from the pad"; fi
 adb shell am start -W -n $PKG/.PickerActivity >/dev/null; shot 7-picker
 
 # Make a new rule through the screen itself.

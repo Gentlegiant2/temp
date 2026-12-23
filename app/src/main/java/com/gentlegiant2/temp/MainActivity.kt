@@ -145,7 +145,7 @@ class MainActivity : Activity() {
             ellipsize = TextUtils.TruncateAt.END
         }
         row.addView(words, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = px(14) })
-        row.addView(label("›", 26f, Palette.LILAC, 600))
+        row.addView(label("›", 30f, Palette.LILAC, 700))
         card.add(row)
     }
 }

@@ -177,6 +177,8 @@ class TapPad(
     private var downAt = 0L
     private var upAt = 0L
     private var held = false
+    private var before = emptyList<Long>()
+    private var beforeUpAt = 0L
     private var touchX = 0f
     private var touchY = 0f
 
@@ -195,7 +197,8 @@ class TapPad(
         val now = SystemClock.elapsedRealtime()
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
-                parent.requestDisallowInterceptTouchEvent(true)
+                before = timings.toList()
+                beforeUpAt = upAt
                 // A new rhythm replaces the old one after a pause.
                 if (upAt == 0L || now - upAt > 2500L) timings.clear()
                 timings.add(if (timings.isEmpty()) 0L else now - upAt)
@@ -205,7 +208,15 @@ class TapPad(
                 touchY = event.y
                 down()
             }
-            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> if (held) {
+            // The page took the touch over to scroll, so it was never a tap.
+            MotionEvent.ACTION_CANCEL -> if (held) {
+                held = false
+                timings.clear()
+                timings.addAll(before)
+                upAt = beforeUpAt
+                up()
+            }
+            MotionEvent.ACTION_UP -> if (held) {
                 held = false
                 upAt = now
                 timings.add((now - downAt).coerceAtLeast(30L))

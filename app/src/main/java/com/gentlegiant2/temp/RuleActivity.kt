@@ -125,7 +125,7 @@ class RuleActivity : Activity() {
             startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT)
                 .addCategory(Intent.CATEGORY_OPENABLE).setType("audio/*"), FILE)
         }
-        choice("App's own", 8) { sound = null; soundLabel.text = soundName(this, sound) }
+        choice("Original", 8) { sound = null; soundLabel.text = soundName(this, sound) }
         soundCard.add(buttons, 12)
 
         page.heading("Vibration")

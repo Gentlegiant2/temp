@@ -49,7 +49,7 @@ jobs:
             timeout 600 bash tools/emulator-check.sh || echo "FAIL script stopped with $?" >> check-out/results.txt
             bash tools/report.sh
       - name: Push screenshots
-        if: always() && (matrix.api == '31' || matrix.api == '36')
+        if: always() && (matrix.api == '34' || matrix.api == '36')
         run: |
           cd check-out && git init -q && git add ./*.png && git -c user.name=ci -c user.email=ci@localhost commit -qm screenshots
           git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" HEAD:refs/heads/shots/api-${{ matrix.api }}
